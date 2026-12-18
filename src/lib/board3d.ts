@@ -40,6 +40,16 @@ export function squareToXZ(square: string): { x: number; z: number } {
   return { x: file - 3.5, z: rank - 4.5 };
 }
 
+/**
+ * Giro em torno de y que deixa o cavalo olhando para a frente, isto é, para o lado do adversário:
+ * as brancas olham para +z e as pretas para −z. `nose` diz para onde o focinho aponta no molde
+ * sem giro: 1 se para +x, -1 se para −x. (No Babylon.js um giro positivo em y leva +z para +x.)
+ */
+export function knightYaw(color: 'w' | 'b', nose: 1 | -1): number {
+  const ahead = color === 'w' ? 1 : -1;
+  return (-nose * ahead * Math.PI) / 2;
+}
+
 /** Casa sob o ponto (x, z) do tampo, ou null fora do tabuleiro. */
 export function xzToSquare(x: number, z: number): string | null {
   const file = Math.floor(x + 4);

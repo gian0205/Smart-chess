@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isSmallTransition, parseBoard, parseColor, planTransition, squareToXZ, xzToSquare } from '../src/lib/board3d';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { isSmallTransition, knightYaw, parseBoard, parseColor, planTransition, squareToXZ, xzToSquare } from '../src/lib/board3d';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -22,6 +23,24 @@ describe('tabuleiro 3D: posição e coordenadas', () => {
     }
     expect(xzToSquare(4.2, 0)).toBeNull();
     expect(xzToSquare(0, -4.01)).toBeNull();
+  });
+});
+
+describe('tabuleiro 3D: para onde o cavalo olha', () => {
+  /** Direção do focinho depois do giro, pela conta do próprio Babylon.js. */
+  const facing = (color: 'w' | 'b', nose: 1 | -1) =>
+    Vector3.TransformNormal(new Vector3(nose, 0, 0), Matrix.RotationY(knightYaw(color, nose)));
+
+  it('turns each knight towards the opponent, whichever way the template faces', () => {
+    for (const nose of [1, -1] as const) {
+      // As brancas ficam em z negativo: a frente delas é +z, a das pretas é −z.
+      const white = facing('w', nose);
+      expect(white.x).toBeCloseTo(0);
+      expect(white.z).toBeCloseTo(1);
+      const black = facing('b', nose);
+      expect(black.x).toBeCloseTo(0);
+      expect(black.z).toBeCloseTo(-1);
+    }
   });
 });
 

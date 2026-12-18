@@ -29,6 +29,7 @@ import type { PointerInfoPre } from '@babylonjs/core/Events/pointerEvents';
 import '@babylonjs/core/Culling/ray'; // seleção por raio (scene.pick, createPickingRay)
 import {
   isSmallTransition,
+  knightYaw,
   parseBoard,
   parseColor,
   planTransition,
@@ -163,8 +164,8 @@ export class ChessScene {
   /** Moldes das peças; null enquanto o modelo ainda está carregando. */
   private templates: Record<PieceKind, Mesh> | null = null;
   private pendingFen: string | null = null;
-  /** O cavalo do modelo olha para o outro lado do cavalo gerado por código. */
-  private knightTurn = 0;
+  /** Para onde o focinho do cavalo aponta no molde sem giro: +x no gerado por código, −x no do modelo. */
+  private knightNose: 1 | -1 = 1;
 
   private pieces = new Map<string, Mesh>();
   private board = new Map<string, PieceCode>();
@@ -371,7 +372,7 @@ export class ChessScene {
         obsidian.roughness = 0.6;
         const steel = tinted(trim, 'pretas-adorno', new Color3(0.46, 0.45, 0.5));
         this.blackMat = side('pretas-df', [obsidian, steel, glow('brilho-pretas', new Color3(1, 0.22, 0.06))]);
-        this.knightTurn = Math.PI;
+        this.knightNose = -1;
         this.templates = templates;
       })
       .catch((error) => {
@@ -548,8 +549,8 @@ export class ChessScene {
     m.isPickable = true;
     m.material = code[0] === 'w' ? this.whiteMat : this.blackMat;
     m.metadata = { square, code };
-    // O cavalo olha para a esquerda de quem joga com ele (o perfil fica de frente para a câmera).
-    if (kind === 'n') m.rotation.y = (code[0] === 'w' ? Math.PI : 0) + this.knightTurn;
+    // O cavalo olha para a frente: para o lado do adversário.
+    if (kind === 'n') m.rotation.y = knightYaw(code[0] === 'w' ? 'w' : 'b', this.knightNose);
     m.position.copyFrom(this.home(square));
     this.shadows.addShadowCaster(m, false);
     return m;
