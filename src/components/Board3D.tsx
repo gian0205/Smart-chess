@@ -1,14 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useTheme } from '../lib/theme';
 import { parseBoard } from '../lib/board3d';
 import { ChessScene } from './board3d/ChessScene';
 import type { SceneHandlers } from './board3d/ChessScene';
 import { PromotionPicker, useBoardInteraction } from './board-shared';
 import type { BoardProps, Side } from './board-shared';
-
-function cssVar(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
 
 export default function Board3D({
   fen,
@@ -20,12 +15,12 @@ export default function Board3D({
   badge,
   onUnavailable,
 }: BoardProps & { onUnavailable?: () => void }) {
-  const theme = useTheme();
   const { interactive, turn, selected, targets, pending, attempt, clickSquare, choosePromotion, cancelPromotion } =
     useBoardInteraction(fen, onMove);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const badgeRef = useRef<HTMLSpanElement>(null);
   const [scene, setScene] = useState<ChessScene | null>(null);
+  const [zoomLimits, setZoomLimits] = useState({ canIn: true, canOut: true });
   const pieces = useMemo(() => parseBoard(fen), [fen]);
 
   // A cena é criada uma vez; ela chama sempre a versão mais nova destes tratadores.
@@ -62,6 +57,7 @@ export default function Board3D({
       el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       el.style.visibility = visible ? 'visible' : 'hidden';
     };
+    s.onZoomLimits = (canIn, canOut) => setZoomLimits({ canIn, canOut });
     setScene(s);
     return () => {
       s.dispose();
@@ -84,23 +80,19 @@ export default function Board3D({
   useEffect(() => {
     if (!scene) return;
     scene.setLook({
-      light: cssVar('--sq-light', '#f4f6f0'),
-      dark: cssVar('--sq-dark', '#8b9cc4'),
-      frame: cssVar('--frame', '#24282d'),
-      label: cssVar('--sq-light', '#f4f6f0'),
       lastMove: lastKey ? lastKey.split(',') : [],
       highlights: highKey ? highKey.split(',') : [],
       selected,
       targets: targetKey ? targetKey.split(',') : [],
     });
-  }, [scene, theme, lastKey, highKey, selected, targetKey]);
+  }, [scene, lastKey, highKey, selected, targetKey]);
 
   const arrowKey = (arrows ?? []).map((a) => a.join('-')).join(',');
   useEffect(() => {
     if (!scene) return;
     const list = arrowKey ? arrowKey.split(',').map((a) => a.split('-') as [string, string]) : [];
-    scene.setArrows(list, theme === 'dark' ? 'rgba(16, 23, 46, 0.85)' : 'rgba(31, 58, 138, 0.8)');
-  }, [scene, arrowKey, theme]);
+    scene.setArrows(list, 'rgba(90, 220, 240, 0.8)');
+  }, [scene, arrowKey]);
 
   const badgeSquare = badge?.square ?? null;
   useEffect(() => {
@@ -114,7 +106,7 @@ export default function Board3D({
         className="board3d-canvas"
         role="img"
         aria-label={`Tabuleiro 3D, ${orientation === 'white' ? 'brancas' : 'pretas'} embaixo`}
-        title="Arraste o fundo para girar · Ctrl + roda (ou pinça) para aproximar"
+        title="Arraste o fundo para girar · roda do mouse ou pinça para aproximar · botão direito para mover a vista"
       />
       {badge && (
         <span
@@ -126,18 +118,45 @@ export default function Board3D({
           {badge.symbol}
         </span>
       )}
-      <button
-        type="button"
-        className="board3d-reset"
-        onClick={() => scene?.resetView()}
-        aria-label="Voltar a câmera para a vista inicial"
-        title="Voltar a câmera para a vista inicial"
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 12a8 8 0 1 0 2.3-5.6" />
-          <path d="M4 4v4h4" />
-        </svg>
-      </button>
+      <div className="board3d-tools" role="group" aria-label="Câmera do tabuleiro">
+        <button
+          type="button"
+          className="board3d-tool"
+          onClick={() => scene?.zoomBy(1)}
+          disabled={!scene || !zoomLimits.canIn}
+          aria-label="Aproximar"
+          title="Aproximar"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="board3d-tool"
+          onClick={() => scene?.zoomBy(-1)}
+          disabled={!scene || !zoomLimits.canOut}
+          aria-label="Afastar"
+          title="Afastar"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="board3d-tool"
+          onClick={() => scene?.resetView()}
+          disabled={!scene}
+          aria-label="Voltar a câmera para a vista inicial"
+          title="Voltar a câmera para a vista inicial"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 12a8 8 0 1 0 2.3-5.6" />
+            <path d="M4 4v4h4" />
+          </svg>
+        </button>
+      </div>
       {pending && <PromotionPicker turn={turn} onChoose={choosePromotion} onCancel={cancelPromotion} />}
     </div>
   );
