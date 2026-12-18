@@ -1,6 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { isSmallTransition, knightYaw, parseBoard, parseColor, planTransition, squareToXZ, xzToSquare } from '../src/lib/board3d';
+import {
+  isSmallTransition,
+  knightYaw,
+  parseBoard,
+  parseColor,
+  planTransition,
+  seeded,
+  squareToXZ,
+  throughGlass,
+  xzToSquare,
+} from '../src/lib/board3d';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -23,6 +33,68 @@ describe('tabuleiro 3D: posição e coordenadas', () => {
     }
     expect(xzToSquare(4.2, 0)).toBeNull();
     expect(xzToSquare(0, -4.01)).toBeNull();
+  });
+});
+
+describe('tabuleiro 3D: casas vistas através da placa de vidro', () => {
+  const SLAB = 0.16;
+  const IOR = 1.5;
+
+  it('keeps the point when looking straight down', () => {
+    const p = throughGlass({ x: 1.2, z: -0.7 }, { x: 0, y: -1, z: 0 }, SLAB, IOR);
+    expect(p.x).toBeCloseTo(1.2);
+    expect(p.z).toBeCloseTo(-0.7);
+  });
+
+  it('follows the law of refraction on a slanted view', () => {
+    // Vista a 45°, olhando para +z: dentro do vidro o raio fica mais em pé (sen r = sen 45° / 1,5).
+    const p = throughGlass({ x: 0, z: 0 }, { x: 0, y: -1, z: 1 }, SLAB, IOR);
+    const r = Math.asin(Math.sin(Math.PI / 4) / IOR);
+    expect(p.x).toBeCloseTo(0);
+    expect(p.z).toBeCloseTo(SLAB * Math.tan(r));
+    // Sempre menos do que o raio andaria sem o vidro.
+    expect(p.z).toBeLessThan(SLAB);
+    expect(p.z).toBeGreaterThan(0);
+  });
+
+  it('does not depend on the length of the direction', () => {
+    const a = throughGlass({ x: 2, z: 3 }, { x: 0.3, y: -0.8, z: -0.5 }, SLAB, IOR);
+    const b = throughGlass({ x: 2, z: 3 }, { x: 3, y: -8, z: -5 }, SLAB, IOR);
+    expect(b.x).toBeCloseTo(a.x);
+    expect(b.z).toBeCloseTo(a.z);
+  });
+
+  it('never moves the point more than the slab allows, even at a grazing view', () => {
+    // No limite, o raio dentro do vidro faz o ângulo crítico: tan = 1 / raiz(ior² − 1).
+    const limit = SLAB / Math.sqrt(IOR * IOR - 1);
+    const p = throughGlass({ x: 0, z: 0 }, { x: 1, y: -0.001, z: 0 }, SLAB, IOR);
+    expect(p.x).toBeGreaterThan(0);
+    expect(p.x).toBeLessThanOrEqual(limit + 1e-9);
+  });
+
+  it('picks the square seen through the glass near an edge between squares', () => {
+    // Quem joga de brancas olha para +z: o topo da placa logo antes da linha entre a 4ª e a
+    // 5ª fileira já mostra a 5ª.
+    const dir = { x: 0, y: -1, z: 1 };
+    const top = { x: 0.5, z: -0.03 };
+    expect(xzToSquare(top.x, top.z)).toBe('e4');
+    const seen = throughGlass(top, dir, SLAB, IOR);
+    expect(xzToSquare(seen.x, seen.z)).toBe('e5');
+  });
+});
+
+describe('tabuleiro 3D: desenho repetível', () => {
+  it('gives the same numbers for the same seed, between 0 and 1', () => {
+    const a = seeded(42);
+    const b = seeded(42);
+    const other = seeded(43);
+    const first = Array.from({ length: 50 }, () => a());
+    expect(Array.from({ length: 50 }, () => b())).toEqual(first);
+    expect(Array.from({ length: 50 }, () => other())).not.toEqual(first);
+    for (const n of first) {
+      expect(n).toBeGreaterThanOrEqual(0);
+      expect(n).toBeLessThan(1);
+    }
   });
 });
 

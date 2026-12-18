@@ -58,6 +58,38 @@ export function xzToSquare(x: number, z: number): string | null {
   return `${FILES[file]}${rank}`;
 }
 
+/**
+ * Tabuleiro de vidro: as casas ficam debaixo da placa, e quem olha de lado as vê deslocadas,
+ * como o fundo de uma piscina. `point` é onde o raio da vista entra no topo da placa e `dir` a
+ * direção dele (descendo); devolve o ponto das casas, `thickness` abaixo, que aparece ali.
+ */
+export function throughGlass(
+  point: { x: number; z: number },
+  dir: { x: number; y: number; z: number },
+  thickness: number,
+  ior: number,
+): { x: number; z: number } {
+  const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  // Lei de Snell: ao entrar no vidro, a parte horizontal da direção encolhe pelo índice de refração.
+  const hx = dir.x / len / ior;
+  const hz = dir.z / len / ior;
+  const down = Math.sqrt(Math.max(1e-9, 1 - hx * hx - hz * hz));
+  const k = thickness / down;
+  return { x: point.x + hx * k, z: point.z + hz * k };
+}
+
+/** Gerador de números repetível: o que é desenhado com ele sai igual toda vez. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export type Transition = {
   /** Casas cuja peça não muda. */
   stay: string[];

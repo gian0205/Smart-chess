@@ -5,7 +5,7 @@ dist/
 public/stockfish/
 
 # Blender: cópias de segurança, cache do Python e texturas mestras
-# (as texturas pesam e blender/scripts/xadrez_producao.py as refaz)
+# (as texturas pesam e os scripts blender/scripts/*_producao.py as refazem)
 *.blend1
 __pycache__/
 blender/texturas/

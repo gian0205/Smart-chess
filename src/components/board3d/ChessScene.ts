@@ -16,6 +16,7 @@ import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { HDRCubeTexture } from '@babylonjs/core/Materials/Textures/hdrCubeTexture';
+import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 import { GlowLayer } from '@babylonjs/core/Layers/glowLayer';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -33,12 +34,17 @@ import {
   parseBoard,
   parseColor,
   planTransition,
+  seeded,
   squareToXZ,
+  throughGlass,
   xzToSquare,
 } from '../../lib/board3d';
 import type { PieceCode, PieceKind } from '../../lib/board3d';
+import type { Board3DTheme } from '../../lib/board-style';
 import { buildPieceTemplates } from './pieces';
-import { loadFrameModel, loadPieceModels } from './models';
+import { loadFrameModel, loadGlassBoard, loadGlassPieces, loadPieceModels } from './models';
+import { GLASS, GLASS_IOR, SLAB, createCapture, drawGlassTop, fitCapture, glassMaterial } from './glass';
+import type { GlassDepth, GlassLook } from './glass';
 
 /** Lado da textura do tampo, em pixels: 8 casas de 118 px e faixa das coordenadas de 40 px. */
 const TEX = 1024;
@@ -71,13 +77,20 @@ const FRAMES_AFTER_CHANGE = 40;
 /** Marca das malhas do modelo: a luz simples do céu não vale para elas, que recebem a luz do ambiente em HDR. */
 const MODEL_LAYER = 0x10000000;
 /**
- * Giro do ambiente em volta do tabuleiro: deixa a lua do mesmo lado do sol da cena (à direita de
- * quem joga de brancas), a contraluz fria atrás do tabuleiro e o braseiro à esquerda, embaixo.
+ * Giro do ambiente em volta do tabuleiro: deixa a luz principal dele (a lua do dark fantasy, a
+ * caixa de luz do estúdio de vidro) do mesmo lado do sol da cena, à direita de quem joga de
+ * brancas. No dark fantasy a contraluz fria fica atrás do tabuleiro e o braseiro à esquerda,
+ * embaixo; no de vidro as tiras de luz ficam dos lados, baixas, para não se espelharem no tampo.
  */
 const ENV_TURN = -2.52;
-/** De onde vem a luz do sol da cena (a lua do ambiente), na vista das brancas: da direita, por trás de quem joga. */
+/** De onde vem a luz do sol da cena (a luz principal do ambiente), na vista das brancas: da direita, por trás de quem joga. */
 const SUN_FROM = new Vector3(6, 14, -9);
 const SUN_DIRECTION = new Vector3(-0.5, -1.2, 0.7).normalize();
+/**
+ * Na vista inicial o raio que entra na placa de vidro anda este tanto a mais que a espessura
+ * dela até chegar às casas (1 / cosseno do ângulo dentro do vidro).
+ */
+const SLAB_SLANT = 1.13;
 /** Texturas de um material do modelo; as cópias com outra tinta usam as mesmas. */
 const TEXTURE_SLOTS = ['albedoTexture', 'metallicTexture', 'bumpTexture', 'ambientTexture'] as const;
 
@@ -86,11 +99,46 @@ const STONE_LIGHT = '#a7a297';
 const STONE_DARK = '#57262e';
 const STONE_FRAME = '#17141b';
 const LABEL = '#c9a25c';
-const LAST_MOVE = 'rgba(232, 176, 64, 0.5)';
-const SELECTED = 'rgba(70, 205, 225, 0.4)';
-const TARGET = 'rgba(70, 215, 235, 0.6)';
-const CHECK = 'rgba(255, 60, 40, 0.95)';
 const LABEL_FONT = "Georgia, 'Times New Roman', serif";
+
+/** O que muda de um conjunto para o outro, fora os modelos e os materiais. */
+type ThemeSet = {
+  /** Ambiente em HDR (luz e reflexos dos modelos), dentro de public/. */
+  env: string;
+  /** Força da luz simples do céu (tampo e peças geradas por código) e do sol. */
+  sky: number;
+  sun: number;
+  /** 0 = sombra preta, 1 = sem sombra. */
+  shadow: number;
+  /** Marcas desenhadas sobre as casas: último lance, casa selecionada, destinos e xeque. */
+  marks: { lastMove: string; selected: string; target: string; check: string };
+};
+const THEMES: Record<Board3DTheme, ThemeSet> = {
+  'dark-fantasy': {
+    env: 'models/ambiente-dark-fantasy.hdr',
+    sky: 0.62,
+    sun: 0.85,
+    shadow: 0.35,
+    marks: {
+      lastMove: 'rgba(232, 176, 64, 0.5)',
+      selected: 'rgba(70, 205, 225, 0.4)',
+      target: 'rgba(70, 215, 235, 0.6)',
+      check: 'rgba(255, 60, 40, 0.95)',
+    },
+  },
+  vidro: {
+    env: 'models/ambiente-vidro.hdr',
+    sky: 0.7,
+    sun: 0.9,
+    shadow: 0.3,
+    marks: {
+      lastMove: 'rgba(245, 190, 70, 0.55)',
+      selected: 'rgba(60, 225, 180, 0.45)',
+      target: 'rgba(30, 205, 160, 0.8)',
+      check: 'rgba(255, 60, 40, 0.95)',
+    },
+  },
+};
 
 export type BoardLook = {
   lastMove: string[];
@@ -98,18 +146,6 @@ export type BoardLook = {
   selected: string | null;
   targets: string[];
 };
-
-/** Gerador de números repetível: a pedra sai igual toda vez que é desenhada. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export type SceneHandlers = {
   /** A peça desta casa pode ser arrastada agora? */
@@ -134,6 +170,18 @@ type Tween = {
 /** Ângulos, distância e o ponto do tabuleiro (x, z) para onde a câmera olha. */
 type CameraPose = { alpha: number; beta: number; radius: number; x: number; z: number };
 
+/** O que a cena já tem pronto quando o conjunto (dark fantasy ou vidro) entra para vesti-la. */
+type SceneKit = {
+  /** Endereço de public/, com a barra no fim. */
+  base: string;
+  /** O tampo com as casas, e a caixa simples que fica sob ele até o modelo do tabuleiro carregar. */
+  top: Mesh;
+  plinth: Mesh;
+  plinthMat: StandardMaterial;
+  /** Dá a um material do modelo o mapa de tons dos modelos. */
+  dress: (m: PBRMaterial) => PBRMaterial;
+};
+
 const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -145,6 +193,8 @@ export class ChessScene {
   onZoomLimits: ((canZoomIn: boolean, canZoomOut: boolean) => void) | null = null;
 
   private readonly canvas: HTMLCanvasElement;
+  private readonly theme: Board3DTheme;
+  private readonly set: ThemeSet;
   private readonly engine: Engine;
   private readonly scene: Scene;
   private readonly camera: ArcRotateCamera;
@@ -156,8 +206,12 @@ export class ChessScene {
   private lightTurn = 0;
   private lightTween: { from: number; to: number; start: number; dur: number } | null = null;
   private readonly tex: DynamicTexture;
-  /** Casas, pedra e coordenadas, desenhadas uma vez; as marcas dos lances vão por cima. */
-  private stone: HTMLCanvasElement | null = null;
+  /** Casas e coordenadas, desenhadas uma vez; as marcas dos lances vão por cima. */
+  private squares: HTMLCanvasElement | null = null;
+  /** Tabuleiro de vidro: a foto da cena que os vidros deixam ver; null no dark fantasy. */
+  private capture: RenderTargetTexture | null = null;
+  /** Espessura da placa de vidro sobre as casas; 0 enquanto as casas estão no topo do tabuleiro. */
+  private slab = 0;
   private whiteMat: Material;
   private blackMat: Material;
   private readonly arrowMat: StandardMaterial;
@@ -192,9 +246,12 @@ export class ChessScene {
   private readonly timers = new Set<number>();
   private readonly cleanup: (() => void)[] = [];
 
-  constructor(canvas: HTMLCanvasElement, handlers: SceneHandlers) {
+  constructor(canvas: HTMLCanvasElement, handlers: SceneHandlers, theme: Board3DTheme = 'dark-fantasy') {
     this.canvas = canvas;
     this.handlers = handlers;
+    this.theme = theme;
+    const set = THEMES[theme];
+    this.set = set;
     // Sem WebGL o Engine lança erro; quem cria a cena volta para o 2D.
     const engine = new Engine(canvas, true, { alpha: true, stencil: false, preserveDrawingBuffer: false }, false);
     this.engine = engine;
@@ -229,12 +286,12 @@ export class ChessScene {
     const base = import.meta.env.BASE_URL;
     // Luz simples do céu: vale para o tampo e para as peças geradas por código.
     const sky = new HemisphericLight('ceu', new Vector3(0.3, 1, -0.4), scene);
-    sky.intensity = 0.62;
+    sky.intensity = set.sky;
     sky.groundColor = new Color3(0.3, 0.3, 0.34);
     sky.specular = new Color3(0.12, 0.12, 0.12);
     sky.excludeWithLayerMask = MODEL_LAYER;
-    // Céu noturno em HDR: dele vêm a luz ambiente e os reflexos das peças e da moldura do modelo.
-    const env = new HDRCubeTexture(`${base}models/ambiente-dark-fantasy.hdr`, scene, 128, false, true, false, true, this.poke, () => {
+    // Ambiente em HDR (céu de noite ou estúdio): dele vêm a luz ambiente e os reflexos dos modelos.
+    const env = new HDRCubeTexture(`${base}${set.env}`, scene, 128, false, true, false, true, this.poke, () => {
       if (this.disposed) return;
       // Sem o ambiente, a luz simples do céu passa a valer para tudo.
       this.env = null;
@@ -248,7 +305,7 @@ export class ChessScene {
     const sun = new DirectionalLight('sol', SUN_DIRECTION.clone(), scene);
     this.sun = sun;
     sun.position = SUN_FROM.clone();
-    sun.intensity = 0.85;
+    sun.intensity = set.sun;
     sun.autoCalcShadowZBounds = true;
     const shadows = new ShadowGenerator(2048, sun);
     this.shadows = shadows;
@@ -256,7 +313,7 @@ export class ChessScene {
     shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
     shadows.bias = 0.002;
     shadows.normalBias = 0.02;
-    shadows.setDarkness(0.35);
+    shadows.setDarkness(set.shadow);
 
     // Tampo: uma textura desenhada como um diagrama (casas, marcas e coordenadas) sobre uma caixa.
     this.tex = new DynamicTexture('tampo', { width: TEX, height: TEX }, scene, true);
@@ -279,64 +336,15 @@ export class ChessScene {
       m.ambientTextureImpactOnAnalyticalLights = 0.4;
       return m;
     };
-    /** Cópia de um material do modelo com outra tinta, usando as mesmas texturas. */
-    const tinted = (src: PBRMaterial, name: string, color: Color3) => {
-      const textures = TEXTURE_SLOTS.map((slot) => src[slot]);
-      for (const slot of TEXTURE_SLOTS) src[slot] = null;
-      const m = src.clone(name);
-      TEXTURE_SLOTS.forEach((slot, i) => {
-        src[slot] = textures[i];
-        m[slot] = textures[i];
-      });
-      m.albedoColor = color;
-      return dress(m);
-    };
-    // O que brilha (runas, cristais, olhos) não recebe luz, e ganha um halo em volta.
-    const glows = new Map<Material, Color3>();
-    const glow = (name: string, color: Color3) => {
-      const m = new StandardMaterial(name, scene);
-      m.disableLighting = true;
-      m.emissiveColor = color;
-      glows.set(m, color);
-      return m;
-    };
-    const halo = new GlowLayer('halo', scene, { mainTextureRatio: 0.5, blurKernelSize: 32 });
-    halo.intensity = 0.7;
-    // No halo só entra o que brilha; o resto entra de preto, para tapar o que está atrás.
-    halo.customEmissiveColorSelector = (_mesh, _subMesh, material, result) => {
-      const color = glows.get(material);
-      if (color) result.set(color.r, color.g, color.b, 1);
-      else result.set(0, 0, 0, 1);
-    };
-
-    // Caixa simples sob o tampo; sai quando a moldura modelada no Blender carrega.
+    // Caixa simples sob o tampo; sai quando o tabuleiro modelado no Blender carrega.
     const plinth = CreateBox('caixa', { width: BOARD_W, depth: BOARD_W, height: 0.3 }, scene);
     plinth.position.y = -0.153;
     plinth.isPickable = false;
-    const stoneMat = new StandardMaterial('pedra', scene);
-    stoneMat.diffuseColor = new Color3(0.15, 0.135, 0.17);
-    stoneMat.specularColor = new Color3(0.18, 0.17, 0.2);
-    stoneMat.specularPower = 24;
-    plinth.material = stoneMat;
-    loadFrameModel(scene, `${base}models/tabuleiro-dark-fantasy.glb`)
-      .then((frame) => {
-        if (this.disposed) return;
-        // Basalto rachado com frisos de bronze e runas roxas. A pedra fica um pouco mais escura
-        // que no modelo, para as casas e as peças se destacarem.
-        const m = new MultiMaterial('moldura', scene);
-        frame.stone.albedoColor = new Color3(0.6, 0.58, 0.66);
-        m.subMaterials = [dress(frame.stone), dress(frame.bronze), glow('runas', new Color3(0.62, 0.3, 1))];
-        frame.mesh.material = m;
-        frame.mesh.layerMask |= MODEL_LAYER;
-        frame.mesh.receiveShadows = true;
-        shadows.addShadowCaster(frame.mesh, false);
-        plinth.dispose();
-        stoneMat.dispose();
-        this.poke();
-      })
-      .catch((error) => {
-        if (!this.disposed) console.warn('Moldura do tabuleiro não carregou; fica a caixa simples.', error);
-      });
+    const plinthMat = new StandardMaterial('pedra', scene);
+    plinthMat.diffuseColor = new Color3(0.15, 0.135, 0.17);
+    plinthMat.specularColor = new Color3(0.18, 0.17, 0.2);
+    plinthMat.specularPower = 24;
+    plinth.material = plinthMat;
 
     // Materiais das peças geradas por código, que entram se o modelo faltar: osso contra obsidiana.
     const bodyMat = (name: string, diffuse: Color3, specular: Color3, power: number) => {
@@ -353,25 +361,11 @@ export class ChessScene {
     this.arrowMat.disableLighting = true;
     this.arrowMat.backFaceCulling = false;
 
-    loadPieceModels(scene, `${base}models/pecas-dark-fantasy.glb`)
-      .then(({ templates, body, trim }) => {
+    const kit: SceneKit = { base, top, plinth, plinthMat, dress };
+    (theme === 'vidro' ? this.dressGlass(kit) : this.dressDarkFantasy(kit))
+      .then((templates) => {
         if (this.disposed) return;
-        for (const t of Object.values(templates)) {
-          t.layerMask |= MODEL_LAYER;
-          t.receiveShadows = true;
-        }
-        const side = (name: string, parts: Material[]) => {
-          const m = new MultiMaterial(name, scene);
-          m.subMaterials = parts;
-          return m;
-        };
-        // Brancas: osso envelhecido, ouro velho e brilho frio (as cores do próprio modelo).
-        this.whiteMat = side('brancas-df', [dress(body), dress(trim), glow('brilho-brancas', new Color3(0.25, 0.85, 0.95))]);
-        // Pretas: a mesma pedra tingida de obsidiana e mais polida, aço escuro e brilho de brasa.
-        const obsidian = tinted(body, 'pretas-corpo', new Color3(0.13, 0.12, 0.16));
-        obsidian.roughness = 0.6;
-        const steel = tinted(trim, 'pretas-adorno', new Color3(0.46, 0.45, 0.5));
-        this.blackMat = side('pretas-df', [obsidian, steel, glow('brilho-pretas', new Color3(1, 0.22, 0.06))]);
+        // Nos dois modelos o focinho do cavalo aponta para −x.
         this.knightNose = -1;
         this.templates = templates;
       })
@@ -414,11 +408,144 @@ export class ChessScene {
     this.listen(document, 'visibilitychange', this.poke);
     const ro = new ResizeObserver(() => {
       engine.resize();
+      if (this.capture) fitCapture(scene, this.capture);
       this.poke();
     });
     ro.observe(canvas);
     this.cleanup.push(() => ro.disconnect());
     this.poke();
+  }
+
+  // ---------- conjuntos ----------
+
+  /** Dark fantasy: moldura de basalto com runas e peças de pedra e metal, com um halo no que brilha. */
+  private dressDarkFantasy({ base, plinth, plinthMat, dress }: SceneKit): Promise<Record<PieceKind, Mesh>> {
+    const scene = this.scene;
+    /** Cópia de um material do modelo com outra tinta, usando as mesmas texturas. */
+    const tinted = (src: PBRMaterial, name: string, color: Color3) => {
+      const textures = TEXTURE_SLOTS.map((slot) => src[slot]);
+      for (const slot of TEXTURE_SLOTS) src[slot] = null;
+      const m = src.clone(name);
+      TEXTURE_SLOTS.forEach((slot, i) => {
+        src[slot] = textures[i];
+        m[slot] = textures[i];
+      });
+      m.albedoColor = color;
+      return dress(m);
+    };
+    // O que brilha (runas, cristais, olhos) não recebe luz, e ganha um halo em volta.
+    const glows = new Map<Material, Color3>();
+    const glow = (name: string, color: Color3) => {
+      const m = new StandardMaterial(name, scene);
+      m.disableLighting = true;
+      m.emissiveColor = color;
+      glows.set(m, color);
+      return m;
+    };
+    const halo = new GlowLayer('halo', scene, { mainTextureRatio: 0.5, blurKernelSize: 32 });
+    halo.intensity = 0.7;
+    // No halo só entra o que brilha; o resto entra de preto, para tapar o que está atrás.
+    halo.customEmissiveColorSelector = (_mesh, _subMesh, material, result) => {
+      const color = glows.get(material);
+      if (color) result.set(color.r, color.g, color.b, 1);
+      else result.set(0, 0, 0, 1);
+    };
+
+    loadFrameModel(scene, `${base}models/tabuleiro-dark-fantasy.glb`)
+      .then((frame) => {
+        if (this.disposed) return;
+        // Basalto rachado com frisos de bronze e runas roxas. A pedra fica um pouco mais escura
+        // que no modelo, para as casas e as peças se destacarem.
+        const m = new MultiMaterial('moldura', scene);
+        frame.stone.albedoColor = new Color3(0.6, 0.58, 0.66);
+        m.subMaterials = [dress(frame.stone), dress(frame.bronze), glow('runas', new Color3(0.62, 0.3, 1))];
+        frame.mesh.material = m;
+        frame.mesh.layerMask |= MODEL_LAYER;
+        frame.mesh.receiveShadows = true;
+        this.shadows.addShadowCaster(frame.mesh, false);
+        plinth.dispose();
+        plinthMat.dispose();
+        this.poke();
+      })
+      .catch((error) => {
+        if (!this.disposed) console.warn('Moldura do tabuleiro não carregou; fica a caixa simples.', error);
+      });
+
+    return loadPieceModels(scene, `${base}models/pecas-dark-fantasy.glb`).then(({ templates, body, trim }) => {
+      if (this.disposed) return templates;
+      for (const t of Object.values(templates)) {
+        t.layerMask |= MODEL_LAYER;
+        t.receiveShadows = true;
+      }
+      const side = (name: string, parts: Material[]) => {
+        const m = new MultiMaterial(name, scene);
+        m.subMaterials = parts;
+        return m;
+      };
+      // Brancas: osso envelhecido, ouro velho e brilho frio (as cores do próprio modelo).
+      this.whiteMat = side('brancas-df', [dress(body), dress(trim), glow('brilho-brancas', new Color3(0.25, 0.85, 0.95))]);
+      // Pretas: a mesma pedra tingida de obsidiana e mais polida, aço escuro e brilho de brasa.
+      const obsidian = tinted(body, 'pretas-corpo', new Color3(0.13, 0.12, 0.16));
+      obsidian.roughness = 0.6;
+      const steel = tinted(trim, 'pretas-adorno', new Color3(0.46, 0.45, 0.5));
+      this.blackMat = side('pretas-df', [obsidian, steel, glow('brilho-pretas', new Color3(1, 0.22, 0.06))]);
+      return templates;
+    });
+  }
+
+  /**
+   * Vidro: placa de vidro sobre as casas, base escura com botões de aço e peças de vidro maciço
+   * (brancas jateadas com os detalhes polidos, pretas em fumê polido com os detalhes foscos).
+   */
+  private dressGlass({ base, top, plinth, plinthMat, dress }: SceneKit): Promise<Record<PieceKind, Mesh>> {
+    const scene = this.scene;
+    // Os vidros mostram o que está atrás deles a partir de uma foto da cena sem eles:
+    // só as casas, a base e os botões de aço.
+    const capture = createCapture(scene);
+    this.capture = capture;
+    capture.renderList = [top, plinth];
+    const glass = (name: string, look: GlassLook, depth: GlassDepth) => dress(glassMaterial(scene, name, capture, look, depth));
+    const parts = (name: string, materials: Material[]) => {
+      const m = new MultiMaterial(name, scene);
+      m.subMaterials = materials;
+      return m;
+    };
+
+    loadGlassBoard(scene, `${base}models/tabuleiro-vidro.glb`)
+      .then((board) => {
+        if (this.disposed) return;
+        // No topo a espessura conta um pouco a mais: quem olha inclinado atravessa mais vidro.
+        const slab = glass('placa-topo', GLASS.slab, SLAB * SLAB_SLANT);
+        board.glass.material = parts('placa', [slab, glass('placa-aresta', GLASS.slabEdge, 0.6)]);
+        // A base e o aço aparecem na foto, que não passa pelo mapa de tons: ficam como vieram do modelo.
+        board.solid.material = parts('base', [board.base, board.steel]);
+        for (const m of [board.glass, board.solid]) m.layerMask |= MODEL_LAYER;
+        board.solid.receiveShadows = true;
+        this.shadows.addShadowCaster(board.solid, false);
+        // As casas descem para debaixo da placa e passam a ser vistas através dela.
+        top.position.y = 0.002 - SLAB;
+        this.slab = SLAB;
+        capture.renderList = [top, board.solid];
+        plinth.dispose();
+        plinthMat.dispose();
+        this.poke();
+      })
+      .catch((error) => {
+        if (!this.disposed) console.warn('Tabuleiro de vidro não carregou; fica a caixa simples.', error);
+      });
+
+    return loadGlassPieces(scene, `${base}models/pecas-vidro.glb`).then(({ templates, thickness }) => {
+      if (this.disposed) return templates;
+      for (const t of Object.values(templates)) {
+        t.layerMask |= MODEL_LAYER;
+        t.receiveShadows = true;
+      }
+      // Sem a textura de espessura do modelo, vale uma espessura média.
+      const depth: GlassDepth = thickness ?? 0.25;
+      this.whiteMat = parts('brancas-vidro', [glass('brancas-corpo', GLASS.whiteBody, depth), glass('brancas-detalhe', GLASS.whiteTrim, depth)]);
+      this.blackMat = parts('pretas-vidro', [glass('pretas-corpo', GLASS.blackBody, depth), glass('pretas-detalhe', GLASS.blackTrim, depth)]);
+      return templates;
+    });
   }
 
   // ---------- API ----------
@@ -891,8 +1018,9 @@ export class ChessScene {
     const ctx = this.tex.getContext() as unknown as CanvasRenderingContext2D;
     const S = SQ_PX;
     const B = BORDER_PX;
-    this.stone ??= this.drawStone();
-    ctx.drawImage(this.stone, 0, 0);
+    this.squares ??= this.theme === 'vidro' ? drawGlassTop(TEX, SQ_PX) : this.drawStone();
+    ctx.drawImage(this.squares, 0, 0);
+    const marks = this.set.marks;
     // O topo da textura é a fileira 8 e a esquerda é a coluna a, como num diagrama visto pelas brancas.
     const at = (sq: string) => {
       const f = sq.charCodeAt(0) - 97;
@@ -901,24 +1029,24 @@ export class ChessScene {
     };
     for (const sq of look.lastMove) {
       const p = at(sq);
-      ctx.fillStyle = LAST_MOVE;
+      ctx.fillStyle = marks.lastMove;
       ctx.fillRect(p.x, p.y, S, S);
     }
     for (const sq of look.highlights) {
       const p = at(sq);
       const w = 7;
-      ctx.strokeStyle = CHECK;
+      ctx.strokeStyle = marks.check;
       ctx.lineWidth = w;
       ctx.strokeRect(p.x + w / 2, p.y + w / 2, S - w, S - w);
     }
     if (look.selected) {
       const p = at(look.selected);
-      ctx.fillStyle = SELECTED;
+      ctx.fillStyle = marks.selected;
       ctx.fillRect(p.x, p.y, S, S);
     }
     for (const sq of look.targets) {
       const p = at(sq);
-      ctx.fillStyle = TARGET;
+      ctx.fillStyle = marks.target;
       ctx.beginPath();
       ctx.arc(p.x + S / 2, p.y + S / 2, S * 0.155, 0, Math.PI * 2);
       ctx.fill();
@@ -996,6 +1124,18 @@ export class ChessScene {
     return t === null ? null : ray.origin.add(ray.direction.scale(t));
   }
 
+  /**
+   * Ponto das casas que aparece sob o ponteiro. No tabuleiro de vidro elas ficam debaixo da
+   * placa e são vistas deslocadas pela refração: vale a casa que a pessoa está vendo.
+   */
+  private pointOnSquares(x: number, y: number): { x: number; z: number } | null {
+    const ray = this.scene.createPickingRay(x, y, Matrix.Identity(), this.camera);
+    const t = ray.intersectsPlane(new Plane(0, 1, 0, 0));
+    if (t === null) return null;
+    const p = ray.origin.add(ray.direction.scale(t));
+    return this.slab > 0 ? throughGlass(p, ray.direction, this.slab, GLASS_IOR) : p;
+  }
+
   private pickPiece(x: number, y: number): Mesh | null {
     const hit = this.scene.pick(
       x,
@@ -1035,7 +1175,7 @@ export class ChessScene {
         }
         if (e.button !== 0) return;
         const mesh = this.pickPiece(x, y);
-        const p = mesh ? null : this.pointOnPlane(x, y, 0);
+        const p = mesh ? null : this.pointOnSquares(x, y);
         const square: string | null = mesh ? mesh.metadata.square : p ? xzToSquare(p.x, p.z) : null;
         this.down = { x: e.clientX, y: e.clientY, square, id: e.pointerId };
         if (mesh && this.handlers.canDrag(mesh.metadata.square)) {

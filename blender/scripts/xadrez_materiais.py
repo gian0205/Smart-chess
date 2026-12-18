@@ -486,10 +486,12 @@ def _grava_hdr(caminho, rgb):
                     arq.write(bytes((len(linha[i:i + 128]),)) + linha[i:i + 128])
 
 
-def mundo(img, forca=1.0, giro=0.0):
+def mundo(img, forca=1.0, giro=0.0, espelho=True):
     """Liga a imagem de ambiente ao mundo da cena (para as prévias no Blender).
 
-    A imagem de `ambiente` vem espelhada (para o site); a escala -1 em X desfaz o espelho aqui.
+    Sem `espelho`, a luz de azimute `az` de `ambiente` chega do ângulo az − giro no plano (X, Y)
+    do Blender, no mesmo sentido em que o site a põe em volta do tabuleiro. Com `espelho` (o
+    padrão, usado na prévia do dark fantasy) os azimutes correm ao contrário: 180° + giro − az.
     """
     cena = bpy.context.scene
     w = cena.world or bpy.data.worlds.new('World')
@@ -501,7 +503,7 @@ def mundo(img, forca=1.0, giro=0.0):
     co = nt.nodes.new('ShaderNodeTexCoord')
     mp = nt.nodes.new('ShaderNodeMapping')
     mp.inputs['Rotation'].default_value = (0.0, 0.0, giro)
-    mp.inputs['Scale'].default_value = (-1.0, 1.0, 1.0)
+    mp.inputs['Scale'].default_value = (-1.0 if espelho else 1.0, 1.0, 1.0)
     env = nt.nodes.new('ShaderNodeTexEnvironment')
     env.image = img
     bg = nt.nodes.new('ShaderNodeBackground')

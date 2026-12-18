@@ -24,6 +24,22 @@ export function useBoardStyle(): BoardStyle {
   return useSyncExternalStore(subscribe, getBoardStyle, () => '2d');
 }
 
+/** Conjunto de peças e tabuleiro do 3D: o dark fantasy (padrão) ou o de vidro. */
+export type Board3DTheme = 'dark-fantasy' | 'vidro';
+
+export function getBoard3DTheme(): Board3DTheme {
+  return loadJSON<unknown>('board3dTheme', 'dark-fantasy') === 'vidro' ? 'vidro' : 'dark-fantasy';
+}
+
+export function setBoard3DTheme(theme: Board3DTheme): void {
+  saveJSON('board3dTheme', theme);
+  listeners.forEach((l) => l());
+}
+
+export function useBoard3DTheme(): Board3DTheme {
+  return useSyncExternalStore(subscribe, getBoard3DTheme, () => 'dark-fantasy');
+}
+
 /** O 3D precisa de WebGL; sem ele (navegador antigo, aceleração desligada) fica o 2D. */
 export function canUse3D(): boolean {
   try {

@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
-import { setBoardStyle, useBoardStyle } from '../lib/board-style';
+import { setBoardStyle, useBoard3DTheme, useBoardStyle } from '../lib/board-style';
 import Board2D from './Board2D';
 import type { BoardProps } from './board-shared';
 
@@ -26,6 +26,7 @@ class Fallback extends Component<{ fallback: ReactNode; onError: () => void; chi
 
 export default function Board(props: BoardProps) {
   const style = useBoardStyle();
+  const theme = useBoard3DTheme();
   const [failed, setFailed] = useState(false);
   if (style !== '3d' || failed) return <Board2D {...props} />;
   const fail = () => {
@@ -36,7 +37,7 @@ export default function Board(props: BoardProps) {
     <Fallback fallback={<Board2D {...props} />} onError={fail}>
       <Suspense
         fallback={
-          <div className="board-wrap board-3d board-loading" aria-busy="true">
+          <div className={`board-wrap board-3d board-3d-${theme} board-loading`} aria-busy="true">
             Carregando tabuleiro 3D…
           </div>
         }
