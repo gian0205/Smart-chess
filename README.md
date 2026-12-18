@@ -94,18 +94,21 @@ Recursos disponíveis:
 
 **Classificações disponíveis:**
 
-| Classificação | Significado |
-|---|---|
-| Brilhante | Lance identificado como brilhante |
-| Ótimo | Lance de qualidade elevada |
-| Melhor | Melhor lance encontrado |
-| Excelente | Lance muito bom |
-| Bom | Lance adequado |
-| Livro | Lance de abertura |
-| Imprecisão | Pequena perda de qualidade |
-| Erro | Perda significativa de qualidade |
-| Lance perdido | Oportunidade não aproveitada |
-| Capivarada | Grande perda de qualidade |
+| Classificação | Ícone | Significado |
+|---|---|---|
+| Brilhante | !! | Melhor lance (ou quase) com um sacrifício de peça que funciona, numa posição que não estava já ganha |
+| Excelente | ! | O único lance bom da posição: as alternativas pioram muito |
+| Traiçoeiro | !? | Não é o melhor, mas é bom e deixa o adversário com uma única resposta que não perde muito |
+| Livro | livro | Lance de teoria, presente na biblioteca de aberturas |
+| Melhor | estrela | O lance escolhido pelo motor |
+| Ótimo | polegar | Quase tão bom quanto o melhor (perde menos de 2 pontos percentuais de chance de vitória) |
+| Bom | ✓ | Não estraga a posição (perde de 2 a 5 pontos) |
+| Imprecisão | ?! | Piora um pouco a posição (perde de 5 a 10 pontos) |
+| Erro | ? | Piora a posição de forma clara (perde de 10 a 20 pontos) |
+| Chance perdida | ✗ | Deixou passar a chance de punir um erro do adversário |
+| Capivarada | ?? | Lance muito ruim, que entrega material ou a partida (perde 20 pontos ou mais) |
+
+A aba de análise mostra quantos lances de cada tipo cada jogador fez e traz a definição de cada classificação.
 
 As classificações são calculadas pela implementação do Smart Chess com base nas avaliações do Stockfish. Elas são estimativas e não reproduzem necessariamente os algoritmos de classificação de outras plataformas.
 

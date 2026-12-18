@@ -6,11 +6,12 @@ import { OPENINGS } from './openings';
 
 export type Classification =
   | 'brilhante'
-  | 'otimo'
-  | 'melhor'
   | 'excelente'
-  | 'bom'
+  | 'traicoeiro'
   | 'livro'
+  | 'melhor'
+  | 'otimo'
+  | 'bom'
   | 'imprecisao'
   | 'erro'
   | 'perdido'
@@ -18,20 +19,67 @@ export type Classification =
 
 /** Ordem de exibição na tabela-resumo. */
 export const CLASS_ORDER: Classification[] = [
-  'brilhante', 'otimo', 'melhor', 'excelente', 'bom', 'livro', 'imprecisao', 'erro', 'perdido', 'capivarada',
+  'brilhante', 'excelente', 'traicoeiro', 'livro', 'melhor', 'otimo', 'bom', 'imprecisao', 'erro', 'perdido', 'capivarada',
 ];
 
-export const CLASS_INFO: Record<Classification, { label: string; symbol: string; color: string }> = {
-  brilhante: { label: 'Brilhante', symbol: '!!', color: '#2bb3b1' },
-  otimo: { label: 'Ótimo', symbol: '!', color: '#5a8fd8' },
-  melhor: { label: 'Melhor', symbol: '★', color: '#6aaa3a' },
-  excelente: { label: 'Excelente', symbol: '✓', color: '#83b64e' },
-  bom: { label: 'Bom', symbol: '·', color: '#93ae7c' },
-  livro: { label: 'Livro', symbol: '▤', color: '#a88865' },
-  imprecisao: { label: 'Imprecisão', symbol: '?!', color: '#e0b43a' },
-  erro: { label: 'Erro', symbol: '?', color: '#e0843a' },
-  perdido: { label: 'Lance perdido', symbol: '✗', color: '#d4687c' },
-  capivarada: { label: 'Capivarada', symbol: '??', color: '#d94545' },
+export type ClassInfo = {
+  label: string;
+  /** Símbolo em texto: selo sobre o tabuleiro e texto alternativo do ícone. */
+  symbol: string;
+  color: string;
+  /** O que a classificação quer dizer (legenda e dicas da tabela-resumo). */
+  definition: string;
+};
+
+/**
+ * Definições baseadas nas categorias usuais de revisão de partidas (modelo de pontos esperados:
+ * quanto cai a chance de vitória de quem jogou). Os limites numéricos estão em `classify`.
+ */
+export const CLASS_INFO: Record<Classification, ClassInfo> = {
+  brilhante: {
+    label: 'Brilhante', symbol: '!!', color: '#26c2a3',
+    definition: 'O melhor lance (ou quase) e ainda um sacrifício de peça que funciona, numa posição que não estava já ganha.',
+  },
+  excelente: {
+    label: 'Excelente', symbol: '!', color: '#749bbf',
+    definition: 'O único lance bom da posição: qualquer alternativa pioraria muito a situação de quem joga.',
+  },
+  traicoeiro: {
+    label: 'Traiçoeiro', symbol: '!?', color: '#8d6bd8',
+    definition: 'Não é o melhor lance, mas é bom e difícil de responder: deixa o adversário com uma única resposta que não perde muito.',
+  },
+  livro: {
+    label: 'Livro', symbol: '▤', color: '#d5a47d',
+    definition: 'Lance de teoria: a posição está na biblioteca de aberturas.',
+  },
+  melhor: {
+    label: 'Melhor', symbol: '★', color: '#81b64c',
+    definition: 'O lance que o motor escolheria (ou praticamente igual a ele).',
+  },
+  otimo: {
+    label: 'Ótimo', symbol: '▲', color: '#77b34c',
+    definition: 'Quase tão bom quanto o melhor: a chance de vitória cai menos de 2 pontos percentuais.',
+  },
+  bom: {
+    label: 'Bom', symbol: '✓', color: '#95b776',
+    definition: 'Não é o melhor nem ótimo, mas não estraga a posição (a chance de vitória cai de 2 a 5 pontos).',
+  },
+  imprecisao: {
+    label: 'Imprecisão', symbol: '?!', color: '#f7c631',
+    definition: 'Piora um pouco a posição (a chance de vitória cai de 5 a 10 pontos percentuais).',
+  },
+  erro: {
+    label: 'Erro', symbol: '?', color: '#ffa459',
+    definition: 'Piora a posição de forma clara e imediata (a chance de vitória cai de 10 a 20 pontos).',
+  },
+  perdido: {
+    label: 'Chance perdida', symbol: '✗', color: '#ff7769',
+    definition: 'O adversário tinha acabado de errar e o lance deixou passar a chance de punir esse erro.',
+  },
+  capivarada: {
+    label: 'Capivarada', symbol: '??', color: '#fa412d',
+    definition: 'Lance muito ruim, que entrega material ou a partida (a chance de vitória cai 20 pontos ou mais).',
+  },
 };
 
 /** Chance de vitória das brancas em % (0–100). */
@@ -166,6 +214,11 @@ export type ClassifyInput = {
   winAfter: number;
   opponentErred: boolean;
   recapture: boolean;
+  /**
+   * Quanto a segunda melhor resposta do adversário é pior para ele que a melhor (0..1).
+   * null sem segunda resposta ou quando o lance foi captura (a retomada é forçada, não é armadilha).
+   */
+  trapGap?: number | null;
 };
 
 export function classify(i: ClassifyInput): Classification {
@@ -173,10 +226,11 @@ export function classify(i: ClassifyInput): Classification {
   const nearBest = i.isBest || i.loss < 0.005;
   if (nearBest) {
     if (i.sacrifice && i.winBefore < 0.97 && i.winAfter >= 0.5) return 'brilhante';
-    if (i.isBest && !i.recapture && i.secondLoss !== null && i.secondLoss >= 0.1) return 'otimo';
+    if (i.isBest && !i.recapture && i.secondLoss !== null && i.secondLoss >= 0.1) return 'excelente';
     return 'melhor';
   }
-  if (i.loss < 0.02) return 'excelente';
+  if (i.loss < 0.05 && i.trapGap != null && i.trapGap >= 0.15 && i.winAfter >= 0.3) return 'traicoeiro';
+  if (i.loss < 0.02) return 'otimo';
   if (i.loss < 0.05) return 'bom';
   if (i.loss < 0.1) return 'imprecisao';
   if (i.opponentErred && i.winAfter >= 0.4) return 'perdido';
@@ -189,12 +243,14 @@ export function commentFor(c: Classification, san: string, bestSan: string | nul
   switch (c) {
     case 'brilhante':
       return `${san} é um lance brilhante! Um sacrifício que funciona.`;
-    case 'otimo':
-      return `${san} é ótimo: era o único lance bom nesta posição.`;
+    case 'excelente':
+      return `${san} é excelente: era o único lance bom nesta posição.`;
+    case 'traicoeiro':
+      return `${san} é traiçoeiro: não é o melhor, mas o adversário só tem uma resposta que segura a posição.${best}`;
     case 'melhor':
       return `${san} é o melhor lance.`;
-    case 'excelente':
-      return `${san} é excelente, quase tão bom quanto o melhor.${best}`;
+    case 'otimo':
+      return `${san} é ótimo, quase tão bom quanto o melhor.${best}`;
     case 'bom':
       return `${san} é um bom lance.${best}`;
     case 'livro':
@@ -305,6 +361,9 @@ export class ReviewBuilder {
     const second = before.lines?.[1];
     const secondLoss = second ? Math.max(0, wb - mine(second.score)) / 100 : null;
     const sacrifice = isSacrifice(fenBefore, uci);
+    // Segunda melhor resposta do adversário: se ela é bem pior que a primeira, o lance é uma armadilha.
+    const reply2 = after.lines?.[1];
+    const trapGap = reply2 && !m.captured ? Math.max(0, mine(reply2.score) - wa) / 100 : null;
     const classification = classify({
       loss: Math.max(0, wb - wa) / 100,
       isBest: uci === before.bestMove,
@@ -315,6 +374,7 @@ export class ReviewBuilder {
       winAfter: wa / 100,
       opponentErred: this.prevClass === 'erro' || this.prevClass === 'capivarada',
       recapture: Boolean(m.captured) && this.prevTo === m.to,
+      trapGap,
     });
     const accuracy = moveAccuracy(wb, wa);
     const bestLineSan = pvSan(fenBefore, before.pv);

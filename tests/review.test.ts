@@ -56,7 +56,7 @@ describe('classify', () => {
   it('book first', () => expect(classify({ ...base, book: true, loss: 0.3 })).toBe('livro'));
   it('best move', () => expect(classify({ ...base, isBest: true })).toBe('melhor'));
   it('only good move is great', () =>
-    expect(classify({ ...base, isBest: true, secondLoss: 0.12 })).toBe('otimo'));
+    expect(classify({ ...base, isBest: true, secondLoss: 0.12 })).toBe('excelente'));
   it('recapture is never great', () =>
     expect(classify({ ...base, isBest: true, secondLoss: 0.4, recapture: true })).toBe('melhor'));
   it('sound sacrifice is brilliant', () =>
@@ -65,7 +65,7 @@ describe('classify', () => {
     expect(classify({ ...base, isBest: true, sacrifice: true, winBefore: 0.98, winAfter: 0.98 })).toBe('melhor'));
   it('thresholds', () => {
     expect(classify({ ...base, loss: 0.004 })).toBe('melhor');
-    expect(classify({ ...base, loss: 0.015 })).toBe('excelente');
+    expect(classify({ ...base, loss: 0.015 })).toBe('otimo');
     expect(classify({ ...base, loss: 0.04 })).toBe('bom');
     expect(classify({ ...base, loss: 0.07 })).toBe('imprecisao');
     expect(classify({ ...base, loss: 0.15 })).toBe('erro');
@@ -74,6 +74,21 @@ describe('classify', () => {
   it('miss after opponent error', () => {
     expect(classify({ ...base, loss: 0.15, opponentErred: true, winAfter: 0.55 })).toBe('perdido');
     expect(classify({ ...base, loss: 0.3, opponentErred: true, winAfter: 0.2 })).toBe('capivarada');
+  });
+});
+
+describe('classify: traiçoeiro', () => {
+  it('good move that leaves the opponent a single reply is tricky', () =>
+    expect(classify({ ...base, loss: 0.03, trapGap: 0.2 })).toBe('traicoeiro'));
+  it('best move is never tricky', () =>
+    expect(classify({ ...base, isBest: true, trapGap: 0.5 })).toBe('melhor'));
+  it('needs a real gap and a small loss', () => {
+    expect(classify({ ...base, loss: 0.03, trapGap: 0.1 })).toBe('bom');
+    expect(classify({ ...base, loss: 0.07, trapGap: 0.4 })).toBe('imprecisao');
+    expect(classify({ ...base, loss: 0.01, trapGap: null })).toBe('otimo');
+  });
+  it('every class has a definition', () => {
+    for (const info of Object.values(CLASS_INFO)) expect(info.definition.length).toBeGreaterThan(10);
   });
 });
 

@@ -6,6 +6,7 @@ import EvalBar, { formatScore } from '../components/EvalBar';
 import EvalGraph from '../components/EvalGraph';
 import type { GraphPoint } from '../components/EvalGraph';
 import MoveList from '../components/MoveList';
+import ClassIcon from '../components/ClassIcon';
 import type { MoveMark } from '../components/MoveList';
 import { Engine } from '../lib/engine';
 import type { AnalysisResult } from '../lib/engine';
@@ -326,11 +327,12 @@ function Analyzer({ source }: { source: Source }) {
   const marks: MoveMark[] = [null, ...(review?.moves ?? []).map((m) => ({ ...CLASS_INFO[m.classification] }))];
   const points: GraphPoint[] = (review?.positions ?? []).map((p, i) => {
     const m = review?.moves[i - 1];
-    const bad = m && ['imprecisao', 'erro', 'perdido', 'capivarada', 'brilhante', 'otimo'].includes(m.classification);
+    const bad =
+      m && ['imprecisao', 'erro', 'perdido', 'capivarada', 'brilhante', 'excelente', 'traicoeiro'].includes(m.classification);
     return { score: p.score, color: bad ? CLASS_INFO[m.classification].color : undefined };
   });
 
-  const goodClasses = ['melhor', 'livro', 'brilhante', 'otimo'];
+  const goodClasses = ['melhor', 'livro', 'brilhante', 'excelente'];
   let arrows: [string, string][] = [];
   if (move && showBest && move.bestUci && !goodClasses.includes(move.classification) && move.bestUci !== move.uci) {
     arrows = [[move.bestUci.slice(0, 2), move.bestUci.slice(2, 4)]];
@@ -406,30 +408,55 @@ function Analyzer({ source }: { source: Source }) {
                 </div>
               </div>
               <table className="review-table" aria-label="Resumo da partida" style={{ marginTop: '0.6rem' }}>
+                <thead className="sr-only">
+                  <tr>
+                    <th>Classificação</th>
+                    <th>{source.white ?? 'Brancas'}</th>
+                    <th>Ícone</th>
+                    <th>{source.black ?? 'Pretas'}</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {CLASS_ORDER.map((c) => (
-                    <tr key={c}>
-                      <td className="n">{review?.counts.white[c] ?? 0}</td>
-                      <td>
-                        <span className="mv-icon" style={{ background: CLASS_INFO[c].color }}>
-                          {CLASS_INFO[c].symbol}
-                        </span>
-                        {CLASS_INFO[c].label}
+                    <tr key={c} title={CLASS_INFO[c].definition}>
+                      <td className="label">{CLASS_INFO[c].label}</td>
+                      <td className="n" style={{ color: CLASS_INFO[c].color }}>
+                        {review?.counts.white[c] ?? 0}
                       </td>
-                      <td className="n">{review?.counts.black[c] ?? 0}</td>
+                      <td className="icon">
+                        <ClassIcon c={c} />
+                      </td>
+                      <td className="n" style={{ color: CLASS_INFO[c].color }}>
+                        {review?.counts.black[c] ?? 0}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <details className="class-legend">
+                <summary>O que significa cada classificação?</summary>
+                <dl>
+                  {CLASS_ORDER.map((c) => (
+                    <div key={c}>
+                      <dt>
+                        <ClassIcon c={c} size={1.15} /> {CLASS_INFO[c].label}
+                      </dt>
+                      <dd>{CLASS_INFO[c].definition}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="muted">
+                  Os pontos percentuais são da chance de vitória de quem jogou, calculada a partir da avaliação do
+                  Stockfish. São estimativas do Smart Chess, não cópias de outras plataformas.
+                </p>
+              </details>
             </div>
           )}
 
           <div className="card">
             {move ? (
               <div className="move-card">
-                <span className="big-icon" style={{ background: CLASS_INFO[move.classification].color }}>
-                  {CLASS_INFO[move.classification].symbol}
-                </span>
+                <ClassIcon c={move.classification} size={2.3} />
                 <div>
                   <div>{move.comment}</div>
                   {move.bestLineSan.length > 0 && !goodClasses.includes(move.classification) && (

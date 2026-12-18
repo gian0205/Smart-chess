@@ -95,10 +95,15 @@ const TEXTS: Record<Classification | 'historic', string[]> = {
     'Meu rabo não para de abanar! {san} é brilhante: {who} sacrificou e funciona!',
     'Uau! {who} achou {san}, um sacrifício brilhante. Isso é coisa de gênio!',
   ],
-  otimo: [
-    '{who} achou {san}, o único lance bom aqui. Ótimo! Au!',
+  excelente: [
+    '{who} achou {san}, o único lance bom aqui. Excelente! Au!',
     'Que faro! {san} era o lance certo e {who} não deixou escapar.',
-    '{san}! {who} viu o que quase ninguém veria. Lance ótimo!',
+    '{san}! {who} viu o que quase ninguém veria. Lance excelente!',
+  ],
+  traicoeiro: [
+    'Hehe, {san} é traiçoeiro! {who} armou uma cilada: só uma resposta segura a posição.{best}',
+    '{who} jogou {san}. Não é o mais forte, mas é cheio de armadilhas!{best}',
+    'Farejei uma arapuca! Com {san}, {who} deixa o adversário com um único caminho.{best}',
   ],
   melhor: [
     '{who} jogou {san}. É exatamente o que o Stockfish jogaria!',
@@ -106,9 +111,9 @@ const TEXTS: Record<Classification | 'historic', string[]> = {
     'Boa, {who}! {san} é perfeito nesta posição.',
     '{who} escolheu {san}, o lance mais forte. Ganhei um petisco por acertar também!',
   ],
-  excelente: [
-    '{san} é excelente, {who}. Quase igual ao melhor lance!',
-    '{who} jogou {san}. Lance excelente, bem pertinho do ideal.',
+  otimo: [
+    '{san} é ótimo, {who}. Quase igual ao melhor lance!',
+    '{who} jogou {san}. Lance ótimo, bem pertinho do ideal.',
     'Gostei de {san}, {who}! Muito bom mesmo.',
   ],
   bom: [
@@ -151,9 +156,10 @@ const TEXTS: Record<Classification | 'historic', string[]> = {
 
 const MOOD: Record<Classification, LuaMood> = {
   brilhante: 'empolgada',
-  otimo: 'empolgada',
+  excelente: 'empolgada',
+  traicoeiro: 'feliz',
   melhor: 'feliz',
-  excelente: 'feliz',
+  otimo: 'feliz',
   bom: 'feliz',
   livro: 'feliz',
   imprecisao: 'preocupada',
@@ -202,7 +208,7 @@ function ending(g: HistoryGame, last: LuaMove): { text: string; mate: boolean } 
   return { text: `Fim de jogo: vitória de ${surname(winner)}!`, mate: false };
 }
 
-const GOOD: Classification[] = ['melhor', 'livro', 'brilhante', 'otimo'];
+const GOOD: Classification[] = ['melhor', 'livro', 'brilhante', 'excelente'];
 
 /** Seta do melhor lance quando o lance jogado não foi o melhor (inclusive nos lances históricos). */
 export function bestArrow(m: LuaMove | undefined): [string, string][] {

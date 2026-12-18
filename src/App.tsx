@@ -13,11 +13,11 @@ import History from './pages/History';
 import HistoryGame from './pages/HistoryGame';
 
 const SECTIONS = [
-  { to: '/problemas', label: 'Problemas' },
-  { to: '/jogar', label: 'Jogar' },
-  { to: '/analisar', label: 'Analisar' },
-  { to: '/aberturas', label: 'Aberturas' },
-  { to: '/historia', label: 'História' },
+  { to: '/jogar', label: 'Jogar', emoji: '♟️' },
+  { to: '/problemas', label: 'Problemas', emoji: '🧩' },
+  { to: '/analisar', label: 'Analisar', emoji: '🔍' },
+  { to: '/aberturas', label: 'Aberturas', emoji: '📚' },
+  { to: '/historia', label: 'História', emoji: '📜' },
 ];
 
 function SoundToggle() {
@@ -119,7 +119,8 @@ function BoardStyleToggle() {
 export default function App() {
   return (
     <HashRouter>
-      <header className="topbar">
+      <div className="app-shell">
+      <header className="sidebar">
         <NavLink to="/" className="brand">
           <span className="brand-mark" aria-hidden="true">♞</span>
           <span>Smart Chess</span>
@@ -127,11 +128,14 @@ export default function App() {
         <nav>
           {SECTIONS.map((s) => (
             <NavLink key={s.to} to={s.to}>
-              {s.label}
+              <span className="nav-emoji" aria-hidden="true">
+                {s.emoji}
+              </span>
+              <span>{s.label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="topbar-tools">
+        <div className="sidebar-tools">
           <BoardStyleToggle />
           <ThemeToggle />
           <SoundToggle />
@@ -150,6 +154,7 @@ export default function App() {
           <Route path="/historia/:id" element={<HistoryGame />} />
         </Routes>
       </main>
+      </div>
     </HashRouter>
   );
 }
