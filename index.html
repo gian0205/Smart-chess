@@ -1,25 +1,84 @@
 <!doctype html>
-<html lang="pt-BR">
+<!-- data-type: software, site-kind gaming (plano, linha 1: um jogo de xadrez em 3D). data-radius soft, data-ground
+     sand, data-buttons block: sorteados pelo kit de design (public/assets). data-theme: escuro por padrão (a paleta
+     sorteada, noite e azul-céu); o claro fica nos ajustes do menu. -->
+<html lang="pt-BR" data-type="software" data-radius="soft" data-ground="sand" data-buttons="block" data-motion data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#eef1ea" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90' fill='%231f3a8a'>♞</text></svg>" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Smart Chess: xadrez em 3D no navegador, contra o Stockfish 19</title>
+    <meta
+      name="description"
+      content="Jogue xadrez em tabuleiros 3D de vidro ou dark fantasy contra o Stockfish 19, resolva 9.900 problemas e revise cada partida. De graça e sem conta."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Smart Chess: xadrez em 3D no navegador" />
+    <meta property="og:description" content="Tabuleiros 3D de vidro e dark fantasy, o Stockfish 19 em oito níveis e a análise lance a lance, de graça e sem conta." />
+    <meta property="og:image" content="share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#0a0d14" />
+    <!-- <link rel="canonical" href="https://[o domínio do site]/"> -->
+    <meta name="site-kind" content="gaming" />
+    <meta name="page-type" content="software" />
+    <script>
+      // Tema antes de desenhar a página, para não piscar o outro. Sem escolha salva, o escuro (a paleta do site).
+      try {
+        var t = JSON.parse(localStorage.getItem('xadrez:v1:theme'));
+        var d = document.documentElement;
+        d.dataset.theme = t === 'light' ? 'light' : 'dark';
+        d.dataset.tone = d.dataset.theme;
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400..700&family=Figtree:wght@400..600&family=Martian+Mono:wght@400..500&display=swap"
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap"
     />
-    <title>Smart Chess</title>
-    <script>
-      // Aplica o tema antes de desenhar a página, para não piscar o claro no tema escuro.
-      try {
-        var t = JSON.parse(localStorage.getItem('xadrez:v1:theme'));
-        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        document.documentElement.dataset.theme = t;
-      } catch (e) {}
-    </script>
+    <link rel="stylesheet" href="/assets/system.css" />
+    <link rel="stylesheet" href="/assets/ui/cards.css" />
+    <link rel="stylesheet" href="/assets/motion/motion.css" />
+    <link rel="stylesheet" href="/assets/backgrounds/backgrounds.css" />
+    <link rel="stylesheet" href="/assets/layout/layout.css" />
+    <link rel="stylesheet" href="/assets/icons/icon.css" />
+    <!-- a janela do app no herói e os quadros de interface -->
+    <link rel="stylesheet" href="/assets/ui/base.css" />
+    <link rel="stylesheet" href="/assets/layout/demo.css" />
+    <style>
+      :root {
+        --p-bg: #0a0d14; --p-surface: #131824; --p-ink: #e9edf3; --p-muted: #8891a1;
+        --p-accent: #5ab9fc; --p-accent-ink: #0a0d14; --p-action: #5ab9fc; --p-action-ink: #0a0d14;
+        --p-inv-bg: #e9edf3; --p-inv-surface: #d7dbe1; --p-inv-ink: #0a0d14; --p-inv-muted: #54575f;
+        --p-inv-accent: #0a0d14; --p-inv-accent-ink: #e9edf3; --p-inv-action: #0a0d14; --p-inv-action-ink: #e9edf3;
+        --font-display: "Sora", system-ui, sans-serif;
+        --font-text: "Figtree", system-ui, sans-serif;
+        --font-mono: "Martian Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        --display-weight: 400;
+        --display-tracking: -0.035em;
+        --display-tracking-xl: -0.045em;
+        --ly-scale: 0.9;
+      }
+    </style>
+    <!-- O tema claro: a mesma noite e o mesmo azul, com papel frio de fundo (contrastes conferidos: texto 18:1,
+         cinza 6,7:1, botão 6,1:1). -->
+    <style>
+      html[data-theme='light'] {
+        --p-bg: #f4f6f9; --p-surface: #e6eaf0; --p-ink: #0a0d14; --p-muted: #4f5767;
+        --p-accent: #1765a8; --p-accent-ink: #ffffff; --p-action: #1765a8; --p-action-ink: #ffffff;
+        --p-inv-bg: #0a0d14; --p-inv-surface: #131824; --p-inv-ink: #e9edf3; --p-inv-muted: #8891a1;
+        --p-inv-accent: #5ab9fc; --p-inv-accent-ink: #0a0d14; --p-inv-action: #5ab9fc; --p-inv-action-ink: #0a0d14;
+      }
+    </style>
+    <!-- a entrada do herói (motion.css): antes do primeiro quadro -->
+    <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+    <script src="/assets/backgrounds/backgrounds.js"></script>
+    <!-- os dois momentos sorteados (liquid-type no título da frase, pinned-chapters em #como); o system.js os monta -->
+    <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+    <link rel="modulepreload" href="/assets/moments/moments.js" />
+    <link rel="modulepreload" href="/assets/moments/lib.js" />
+    <link rel="modulepreload" href="/assets/moments/liquid-type/moment.js" />
+    <link rel="modulepreload" href="/assets/moments/pinned-chapters/moment.js" />
   </head>
   <body>
     <div id="root"></div>

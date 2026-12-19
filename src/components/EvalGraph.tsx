@@ -34,9 +34,9 @@ export default function EvalGraph({
         onSelect(Math.round(((e.clientX - r.left) / r.width) * (total - 1)));
       }}
     >
-      <rect width={W} height={H} fill="#2a2f45" />
-      <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="#8b9cc4" strokeWidth={0.5} />
-      {area && <polygon points={area} fill="#f4f6f0" />}
+      <rect width={W} height={H} fill="#0d1220" />
+      <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="#5a6478" strokeWidth={0.5} />
+      {area && <polygon points={area} fill="#e9edf3" />}
       {points.map((p, i) => (p.color ? <circle key={i} cx={x(i)} cy={y(p)} r={2.6} fill={p.color} /> : null))}
       <line x1={x(current)} x2={x(current)} y1={0} y2={H} stroke="#c0392b" strokeWidth={1.5} />
     </svg>

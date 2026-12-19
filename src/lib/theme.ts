@@ -5,21 +5,23 @@ export type Theme = 'light' | 'dark';
 
 const listeners = new Set<() => void>();
 
-/** Tema salvo; sem escolha salva, segue o sistema operacional. */
+/** A cor do fundo de cada tema, para a barra do navegador no celular (meta theme-color). */
+const GROUND: Record<Theme, string> = { dark: '#0a0d14', light: '#f4f6f9' };
+
+/** Tema salvo; sem escolha salva, o escuro, que é a paleta do site (noite e azul-céu). */
 export function getTheme(): Theme {
-  const saved = loadJSON<Theme | null>('theme', null);
-  if (saved === 'light' || saved === 'dark') return saved;
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  } catch {
-    return 'light';
-  }
+  return loadJSON<Theme | null>('theme', null) === 'light' ? 'light' : 'dark';
 }
 
-/** Marca o tema no <html>; o CSS troca as cores por [data-theme='dark']. */
+/**
+ * Marca o tema no <html>: o CSS troca a paleta por [data-theme], e data-tone diz ao kit de design
+ * (public/assets) se o fundo é escuro ou claro, como o system.js faz na carga.
+ */
 export function applyTheme(theme: Theme = getTheme()): void {
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171c1a' : '#eef1ea');
+  const html = document.documentElement;
+  html.dataset.theme = theme;
+  html.dataset.tone = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', GROUND[theme]);
 }
 
 export function setTheme(theme: Theme): void {
@@ -34,5 +36,5 @@ function subscribe(l: () => void): () => void {
 }
 
 export function useTheme(): Theme {
-  return useSyncExternalStore(subscribe, getTheme, () => 'light');
+  return useSyncExternalStore(subscribe, getTheme, () => 'dark');
 }

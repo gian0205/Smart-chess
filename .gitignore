@@ -9,3 +9,6 @@ public/stockfish/
 *.blend1
 __pycache__/
 blender/texturas/
+
+# Estado do verificador do kit de design (rodadas, perfis do Chrome, capturas)
+.taste-skill/
